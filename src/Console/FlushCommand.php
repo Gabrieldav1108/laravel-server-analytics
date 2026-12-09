@@ -69,11 +69,29 @@ class FlushCommand extends Command
         }
 
         if ($response->successful()) {
+            $this->warnAboutRejectedEvents($response->json('rejected'));
+
             return true;
         }
 
         Log::warning('server-analytics: batch refused by the endpoint', ['status' => $response->status()]);
 
         return false;
+    }
+
+    private function warnAboutRejectedEvents(mixed $rejectedEvents): void
+    {
+        if (! is_array($rejectedEvents) || $rejectedEvents === []) {
+            return;
+        }
+
+        $reasons = array_count_values(array_map(
+            fn (mixed $rejectedEvent): string => is_array($rejectedEvent) && is_string($rejectedEvent['reason'] ?? null)
+                ? $rejectedEvent['reason']
+                : 'unknown',
+            $rejectedEvents,
+        ));
+
+        Log::warning('server-analytics: events rejected by the endpoint', ['reasons' => $reasons]);
     }
 }

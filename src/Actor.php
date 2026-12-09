@@ -9,6 +9,7 @@ final readonly class Actor
     public function __construct(
         public ?string $tenant,
         public ?string $userId,
+        public ?string $plan = null,
     ) {}
 
     public static function anonymous(): self

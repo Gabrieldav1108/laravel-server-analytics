@@ -14,10 +14,12 @@
         "illuminate/auth": "^12.0|^13.0",
         "illuminate/console": "^12.0|^13.0",
         "illuminate/database": "^12.0|^13.0",
+        "illuminate/encryption": "^12.0|^13.0",
         "illuminate/http": "^12.0|^13.0",
         "illuminate/redis": "^12.0|^13.0",
         "illuminate/routing": "^12.0|^13.0",
-        "illuminate/support": "^12.0|^13.0"
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/view": "^12.0|^13.0"
     },
     "require-dev": {
         "larastan/larastan": "^3.0",

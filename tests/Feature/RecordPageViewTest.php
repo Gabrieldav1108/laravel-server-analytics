@@ -8,6 +8,7 @@ use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 
 beforeEach(function (): void {
@@ -38,6 +39,39 @@ it('identifies the actor through the resolver registered by the application', fu
         ->tenant->toBe('ACME')
         ->user_id->toBe('42');
 });
+
+it('sends the plan of the actor with the event', function (): void {
+    ServerAnalytics::resolveActorUsing(fn (): Actor => new Actor(tenant: 'ACME', userId: '42', plan: 'premium-2026'));
+
+    $this->get('/invoices/1/edit');
+
+    expect($this->queuedEvents()[0]['plan'])->toBe('premium-2026');
+});
+
+it('keeps resolvers written without plan working', function (): void {
+    ServerAnalytics::resolveActorUsing(fn (): Actor => new Actor(tenant: 'ACME', userId: '42'));
+
+    $this->get('/invoices/1/edit');
+
+    expect($this->queuedEvents()[0])->toHaveKey('plan')
+        ->and($this->queuedEvents()[0]['plan'])->toBeNull();
+});
+
+it('sends the event without plan and warns when the plan is invalid', function (string $plan): void {
+    Log::spy();
+    ServerAnalytics::resolveActorUsing(fn (): Actor => new Actor(tenant: 'ACME', userId: '42', plan: $plan));
+
+    $this->get('/invoices/1/edit');
+
+    expect($this->queuedEvents())->toHaveCount(1)
+        ->and($this->queuedEvents()[0]['plan'])->toBeNull();
+    Log::shouldHaveReceived('warning')->with('server-analytics: invalid plan dropped')->once();
+})->with([
+    'space' => ['Plano Premium'],
+    'accent' => ['básico'],
+    'empty' => [''],
+    'over 30 characters' => [str_repeat('a', 31)],
+]);
 
 it('falls back to the authenticated user id when no resolver is registered', function (): void {
     Auth::shouldReceive('id')->andReturn(7);

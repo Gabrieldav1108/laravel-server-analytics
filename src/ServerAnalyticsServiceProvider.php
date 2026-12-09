@@ -13,6 +13,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 
@@ -28,6 +29,10 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         $this->publishes([
             __DIR__.'/../config/server-analytics.php' => config_path('server-analytics.php'),
         ], 'server-analytics-config');
+
+        $this->loadRoutesFrom(__DIR__.'/../routes/server-analytics.php');
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'server-analytics');
+        Blade::componentNamespace('Gabrieldav1108\\ServerAnalytics\\View\\Components', 'server-analytics');
 
         Event::listen(Login::class, [RecordAuthentication::class, 'login']);
         Event::listen(Logout::class, [RecordAuthentication::class, 'logout']);

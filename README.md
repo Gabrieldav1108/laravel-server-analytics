@@ -4,13 +4,17 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/Gabrieldav1108/laravel-server-analytics/tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/Gabrieldav1108/laravel-server-analytics/actions/workflows/tests.yml)
 [![License](https://img.shields.io/packagist/l/gabrieldav1108/laravel-server-analytics.svg?style=flat-square)](LICENSE)
 
-**Know which screens your users open, who logs in and what they do, without a
-tracking script and without handing the data to a third party.**
+**Know which screens your users open, for how long, who logs in and what they
+do, without handing the data to a third party.**
 
 Laravel Server Analytics records usage on the server: every page view, every
 login, logout and failed login, and the business actions you name in your
 code. Events wait in Redis and are sent every minute, in batches, to an
-endpoint you own. Ad blockers do not affect it, and the browser never sees it.
+endpoint you own. Ad blockers do not affect it.
+
+The only part that runs in the browser is optional: a small script that
+measures the active time on each screen and posts it back to your own
+application, never to a third party.
 
 It collects and ships. Storing and charting the events is up to the endpoint,
 which follows the [contract](#endpoint-contract) below.
@@ -36,8 +40,12 @@ which follows the [contract](#endpoint-contract) below.
 - **Sessions.** Login, logout and failed login, from Laravel's authentication
   events.
 - **Business actions.** `Analytics::action('invoice.cancelled', $invoice)`
-  records the action name and the model type and key.
-- **Multi-tenant aware.** Tag every event with the current tenant and user.
+  records the action name and the model type and key, plus optional
+  properties restricted to slugs, bounded integers and booleans.
+- **Active time.** Optional. How long each screen was used: tab visible and
+  an interaction in the last 60 seconds.
+- **Multi-tenant aware.** Tag every event with the current tenant, user and
+  plan.
 - **Never in the way.** Page views are recorded after the response is sent.
   If Redis is down, the event is dropped with a warning and the request goes
   on. If the endpoint is down, events wait in Redis and are retried the next
@@ -96,10 +104,25 @@ Analytics::action('report.exported');
 Only the action name and the model type and key are recorded, never its
 attributes. Name actions as `entity.past_participle`.
 
-### Identifying the tenant and the user
+Describe the action with up to 10 properties:
+
+```php
+Analytics::action('report.exported', null, ['format' => 'xlsx', 'rows' => 120, 'filtered' => true]);
+```
+
+| Rule | Limit |
+|---|---|
+| Keys | `^[a-z][a-z0-9_]{0,29}$`, and no `_` segment in `cpf, cnpj, email, nome, name, telefone, phone, url, ip, senha, password, token, documento, endereco` |
+| Values | slug `^[a-z][a-z0-9_.\-]{0,39}$`, integer between -1,000,000 and 1,000,000, or boolean |
+| Size | 512 bytes of JSON |
+
+Invalid properties are dropped with a warning in the log, and the action is
+recorded without them. Nothing is thrown to your code.
+
+### Identifying the tenant, the user and the plan
 
 Without a resolver, events carry `Auth::id()` and no tenant. Register a
-resolver to set both:
+resolver to set them:
 
 ```php
 use Gabrieldav1108\ServerAnalytics\Actor;
@@ -110,11 +133,55 @@ public function boot(): void
     ServerAnalytics::resolveActorUsing(fn (): Actor => new Actor(
         tenant: auth()->user()?->company_id,
         userId: (string) auth()->id(),
+        plan: auth()->user()?->company?->plan_slug,
     ));
 }
 ```
 
 A resolver that throws is treated as anonymous, and the request goes on.
+`plan` is optional and must match `^[A-Za-z0-9_\-]{1,30}$`; any other value is
+sent as `null`, with a warning in the log.
+
+### Active time per screen
+
+Page views tell when a screen was opened. To know how long it was used, add
+the component once to every layout of logged-in users, inside `<body>` and
+outside `@persist`, so it is rendered again on each `wire:navigate`:
+
+```blade
+<body>
+    {{ $slot }}
+
+    <x-server-analytics::screen />
+</body>
+```
+
+Then import the script in `resources/js/app.js`:
+
+```js
+import '../../vendor/gabrieldav1108/laravel-server-analytics/resources/js/screen-time.js';
+```
+
+The component renders a hidden element with an encrypted token of the route
+pattern, the actor and the session. It renders nothing for visitors without a
+user or while the package is disabled. The script counts the time with the tab
+visible and an interaction in the last 60 seconds, and sends it once per visit,
+on `livewire:navigate` or `pagehide`, when it reaches one second. Going back
+through the browser cache starts a new visit.
+
+The script posts to `screen_time.path` (`_sa/screen-time`), a route outside
+the `web` group: no session, no cookie and no CSRF token. It answers:
+
+| Status | When |
+|---|---|
+| `204` | Recorded as a `page.active` event, or the package is disabled |
+| `403` | Invalid token, or issued more than 24 hours ago |
+| `413` | Body larger than 2 KB |
+| `422` | `active_ms` outside 1,000 to 43,200,000 |
+| `429` | More than 60 sends per minute in the same session |
+
+If a global middleware of your application requires a session or a user,
+exclude this route from it. `vite build` needs `vendor/` installed.
 
 ### Routes outside the `web` group
 
@@ -149,6 +216,7 @@ Route::middleware(['api', RecordPageView::class])->group(...);
 | `timeout_seconds` | | `10` | Request timeout |
 | `backlog_days` | | `7` | Older events are dropped instead of sent |
 | `middleware_groups` | | `['web']` | Groups that record page views |
+| `screen_time.path` | `SERVER_ANALYTICS_SCREEN_TIME_PATH` | `_sa/screen-time` | Route that receives the active time |
 
 ## Endpoint contract
 
@@ -163,6 +231,7 @@ Route::middleware(['api', RecordPageView::class])->group(...);
       "name": "invoices/{invoice}/edit",
       "tenant": "ACME",
       "user_id": "42",
+      "plan": "premium",
       "occurred_at": "2026-11-16T14:03:27.123-03:00",
       "duration_ms": 120,
       "http_status": 200,
@@ -176,19 +245,24 @@ Route::middleware(['api', RecordPageView::class])->group(...);
 | Field | Content |
 |---|---|
 | `event_id` | UUID v7. The same event may arrive twice after a retry; use it to deduplicate. |
-| `type` | `page.view`, `session.login`, `session.logout`, `session.login_failed` or `action` |
-| `name` | Route pattern for `page.view`, guard name for `session.*`, action name for `action` |
+| `type` | `page.view`, `page.active`, `session.login`, `session.logout`, `session.login_failed` or `action` |
+| `name` | Route pattern for `page.view` and `page.active`, guard name for `session.*`, action name for `action` |
 | `tenant`, `user_id` | From the resolver. `null` when unknown. |
-| `occurred_at` | ISO 8601 with milliseconds and offset |
+| `plan` | From the resolver. `null` when unknown or invalid. |
+| `occurred_at` | ISO 8601 with milliseconds and offset. On `page.active`, the moment the visit ended. |
 | `duration_ms`, `http_status` | Only on `page.view` |
+| `active_ms` | Only on `page.active`: active time of the visit, 1,000 to 43,200,000 |
 | `subject_type`, `subject_id` | Only on `action`: the model's morph class and key |
+| `properties` | Only on `action`: object with the properties, or `null` |
 | `ip` | Client IP, as resolved by Laravel (configure trusted proxies) |
 | `session_hash` | HMAC-SHA256 of the session ID with the application key, to group a visit |
 
 Any `2xx` response removes the batch from the queue. Anything else, or no
 response, keeps it for the next run. Reject invalid events inside a `2xx`
 response rather than refusing the whole batch, because a refused batch is sent
-again.
+again. The response may list the rejected events as
+`{"rejected": [{"event_id": "...", "reason": "invalid_plan"}]}`;
+`server-analytics:flush` logs how many were rejected, by reason.
 
 ## Privacy
 
@@ -199,6 +273,11 @@ again.
 - The session ID is never sent, only a keyed hash of it.
 - The IP is sent because access logs usually need it. Drop it on the endpoint
   if you do not.
+- The screen-time script never sends the URL. It posts only the encrypted
+  token rendered by the server and the active time, to your own application.
+- Active time is recorded per user. It can measure how much each person works
+  in each screen: check your legal basis and tell your users before turning it
+  on, and keep the endpoint's screens to aggregates.
 
 ## Development
 

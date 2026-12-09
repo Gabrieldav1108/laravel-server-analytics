@@ -10,5 +10,6 @@ enum EventType: string
     case Logout = 'session.logout';
     case LoginFailed = 'session.login_failed';
     case PageView = 'page.view';
+    case PageActive = 'page.active';
     case Action = 'action';
 }

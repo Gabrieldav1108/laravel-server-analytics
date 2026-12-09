@@ -9,6 +9,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 beforeEach(function (): void {
@@ -40,6 +41,33 @@ it('sends the queued events in batches and empties the queue', function (): void
         && $request->hasHeader('Authorization', 'Bearer emitter-token')
         && count($request['events']) <= 2);
     expect($this->queuedEvents())->toBeEmpty();
+});
+
+it('warns how many events the endpoint rejected, by reason, without their ids', function (): void {
+    Log::spy();
+    Http::fake(['analytics.test/*' => Http::response(['accepted' => 0, 'duplicates' => 0, 'rejected' => [
+        ['event_id' => 'first-id', 'reason' => 'invalid_plan'],
+        ['event_id' => 'second-id', 'reason' => 'invalid_plan'],
+        ['event_id' => 'third-id', 'reason' => 'invalid_type'],
+    ]])]);
+    ($this->queueActions)(3);
+
+    $this->artisan('server-analytics:flush')->assertSuccessful();
+
+    expect($this->queuedEvents())->toBeEmpty();
+    Log::shouldHaveReceived('warning')
+        ->with('server-analytics: events rejected by the endpoint', ['reasons' => ['invalid_plan' => 2, 'invalid_type' => 1]])
+        ->once();
+});
+
+it('does not warn when the endpoint rejects nothing', function (): void {
+    Log::spy();
+    Http::fake(['analytics.test/*' => Http::response(['accepted' => 1, 'duplicates' => 0, 'rejected' => []])]);
+    ($this->queueActions)(1);
+
+    $this->artisan('server-analytics:flush')->assertSuccessful();
+
+    Log::shouldNotHaveReceived('warning');
 });
 
 it('keeps the events in the queue when the endpoint fails', function (): void {

@@ -36,6 +36,15 @@ class ServerAnalytics
             && filled(config('server-analytics.token'));
     }
 
+    public static function sessionHash(): ?string
+    {
+        if (! request()->hasSession()) {
+            return null;
+        }
+
+        return hash_hmac('sha256', request()->session()->getId(), (string) config('app.key'));
+    }
+
     public static function stringOrNull(mixed $value): ?string
     {
         return is_scalar($value) && $value !== '' ? (string) $value : null;

@@ -45,4 +45,13 @@ return [
     */
     'middleware_groups' => ['web'],
 
+    /*
+    | Route that receives the active time measured in the browser by
+    | <x-server-analytics::screen /> and screen-time.js. It runs outside the
+    | "web" group: no session, no cookies, no CSRF.
+    */
+    'screen_time' => [
+        'path' => env('SERVER_ANALYTICS_SCREEN_TIME_PATH', '_sa/screen-time'),
+    ],
+
 ];

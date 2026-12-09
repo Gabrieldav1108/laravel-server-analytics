@@ -12,13 +12,17 @@ use Throwable;
 
 class Recorder
 {
+    public const PLAN_PATTERN = '/^[A-Za-z0-9_\-]{1,30}$/';
+
     public function __construct(private readonly EventQueue $queue) {}
 
-    public function action(string $name, ?Model $subject = null): void
+    /** @param  array<array-key, mixed>  $properties */
+    public function action(string $name, ?Model $subject = null, array $properties = []): void
     {
         $this->record(EventType::Action, $name, ServerAnalytics::currentActor(), [
             'subject_type' => $subject?->getMorphClass(),
             'subject_id' => ServerAnalytics::stringOrNull($subject?->getKey()),
+            'properties' => $this->validProperties($name, $properties),
         ]);
     }
 
@@ -36,9 +40,10 @@ class Recorder
                 'name' => $name,
                 'tenant' => $actor->tenant,
                 'user_id' => $actor->userId,
+                'plan' => $this->validPlan($actor->plan),
                 'occurred_at' => now()->format('Y-m-d\TH:i:s.vP'),
                 'ip' => request()->ip(),
-                'session_hash' => $this->sessionHash(),
+                'session_hash' => ServerAnalytics::sessionHash(),
                 ...$attributes,
             ]);
         } catch (Throwable $exception) {
@@ -46,12 +51,34 @@ class Recorder
         }
     }
 
-    private function sessionHash(): ?string
+    private function validPlan(?string $plan): ?string
     {
-        if (! request()->hasSession()) {
+        if ($plan === null || preg_match(self::PLAN_PATTERN, $plan) === 1) {
+            return $plan;
+        }
+
+        Log::warning('server-analytics: invalid plan dropped');
+
+        return null;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $properties
+     * @return array<string, string|int|bool>|null
+     */
+    private function validProperties(string $name, array $properties): ?array
+    {
+        if ($properties === []) {
             return null;
         }
 
-        return hash_hmac('sha256', request()->session()->getId(), (string) config('app.key'));
+        if (ActionProperties::areValid($properties)) {
+            /** @var array<string, string|int|bool> $properties */
+            return $properties;
+        }
+
+        Log::warning('server-analytics: action properties dropped', ['name' => $name]);
+
+        return null;
     }
 }

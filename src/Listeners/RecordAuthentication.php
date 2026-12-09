@@ -43,6 +43,7 @@ class RecordAuthentication
         return new Actor(
             tenant: $currentActor->tenant,
             userId: ServerAnalytics::stringOrNull($user->getAuthIdentifier()),
+            plan: $currentActor->plan,
         );
     }
 }
