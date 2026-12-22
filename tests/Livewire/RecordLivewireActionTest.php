@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Composer\InstalledVersions;
 use Gabrieldav1108\ServerAnalytics\Actor;
 use Gabrieldav1108\ServerAnalytics\Enums\EventType;
 use Gabrieldav1108\ServerAnalytics\Recorder;
@@ -9,7 +10,9 @@ use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
 use Gabrieldav1108\ServerAnalytics\Tests\Support\Livewire\ForgivingForm;
 use Gabrieldav1108\ServerAnalytics\Tests\Support\Livewire\InvoiceForm;
 use Gabrieldav1108\ServerAnalytics\Tests\Support\Livewire\QuietPanel;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Log;
+use Livewire\Component;
 use Livewire\Exceptions\MethodNotFoundException;
 use Livewire\Livewire;
 
@@ -27,6 +30,11 @@ function uiActions(array $events): array
 function callFromScreen(string $method, array $metadata = []): array
 {
     return ['method' => $method, 'params' => [], 'path' => '', 'metadata' => $metadata];
+}
+
+function runsLivewire3(): bool
+{
+    return version_compare((string) InstalledVersions::getVersion('livewire/livewire'), '4.0', '<');
 }
 
 it('records a method called from the screen as a ui.action', function (): void {
@@ -60,11 +68,25 @@ it('turns the namespace separator of the component name into a dot', function ()
     Livewire::test('admin::invoice-form')->call('save');
 
     expect(uiActions($this->queuedEvents())[0]['name'])->toBe('admin.invoice-form/save');
-});
+})->skip(fn (): bool => runsLivewire3(), 'Component namespaces came with Livewire 4.');
 
 it('drops the action and warns when the name does not fit the endpoint pattern', function (): void {
     Log::spy();
-    Livewire::component(str_repeat('a', 150), InvoiceForm::class);
+    $longNamedForm = new class extends Component
+    {
+        public int $saves = 0;
+
+        public function save(): void
+        {
+            $this->saves++;
+        }
+
+        public function render(): string
+        {
+            return '<div></div>';
+        }
+    };
+    Livewire::component(str_repeat('a', 150), $longNamedForm::class);
 
     Livewire::test(str_repeat('a', 150))->call('save')->assertSet('saves', 1);
 
@@ -83,7 +105,11 @@ it('records a failed validation as 422 once', function (): void {
 });
 
 it('records the status of an exception answered as an http error', function (string $method, int $status): void {
-    Livewire::test('invoice-form')->call($method)->assertStatus($status);
+    try {
+        Livewire::test('invoice-form')->call($method)->assertStatus($status);
+    } catch (ModelNotFoundException $exception) {
+        expect(runsLivewire3())->toBeTrue();
+    }
 
     $events = uiActions($this->queuedEvents());
 
@@ -115,6 +141,10 @@ it('records once an exception that the component handles itself', function (): v
 });
 
 it('does not record magic, internal or polled calls', function (array $call): void {
+    if (runsLivewire3() && $call['method'] !== '__dispatch') {
+        $this->markTestSkipped('Livewire 3 does not send magic calls or the poll mark to the server.');
+    }
+
     Livewire::test('invoice-form')->update(calls: [$call]);
 
     expect(uiActions($this->queuedEvents()))->toBeEmpty();
@@ -125,6 +155,12 @@ it('does not record magic, internal or polled calls', function (array $call): vo
     'event listener' => [['method' => '__dispatch', 'params' => ['invoice-saved', []], 'path' => '']],
     'poll' => [callFromScreen('save', ['type' => 'poll'])],
 ]);
+
+it('records a polled method on livewire 3 unless it is marked as not recorded', function (): void {
+    Livewire::test('invoice-form')->call('save')->call('heartbeat');
+
+    expect(array_column(uiActions($this->queuedEvents()), 'name'))->toBe(['invoice-form/save']);
+})->skip(fn (): bool => ! runsLivewire3(), 'Livewire 4 tells polled calls apart.');
 
 it('does not record an event dispatched to the component', function (): void {
     Livewire::test('invoice-form')->dispatch('invoice-saved');

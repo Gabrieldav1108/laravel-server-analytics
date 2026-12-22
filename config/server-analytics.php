@@ -5,11 +5,24 @@ declare(strict_types=1);
 return [
 
     /*
-    | Set to false to stop recording and sending events. Recording also stays
-    | off while "endpoint" or "token" is empty, which is the expected setup
-    | for local and development environments.
+    | Set to false to stop recording and sending events. With the "http"
+    | delivery, recording also stays off while "endpoint" or "token" is empty,
+    | which is the expected setup for local and development environments.
     */
     'enabled' => (bool) env('SERVER_ANALYTICS_ENABLED', true),
+
+    /*
+    | "http" sends the events to the endpoint every minute. "queue" dispatches
+    | one StoreEventJob per event to the queue below, for the application that
+    | stores them to work: no endpoint, no token and no scheduled command.
+    */
+    'delivery' => env('SERVER_ANALYTICS_DELIVERY', 'http'),
+
+    'queue' => [
+        'system' => env('SERVER_ANALYTICS_SYSTEM'),
+        'connection' => env('SERVER_ANALYTICS_QUEUE_CONNECTION'),
+        'name' => env('SERVER_ANALYTICS_QUEUE', 'events'),
+    ],
 
     /*
     | Full URL that receives the batches, and the Bearer token sent with them.
@@ -21,6 +34,7 @@ return [
 
     /*
     | Redis connection and list that hold the events until they are sent.
+    | Only used by the "http" delivery.
     */
     'redis_connection' => env('SERVER_ANALYTICS_REDIS_CONNECTION', 'default'),
 
@@ -55,7 +69,7 @@ return [
     ],
 
     /*
-    | Records the methods called from Livewire 4 screens as "ui.action". Names
+    | Records the methods called from Livewire screens as "ui.action". Names
     | are "{component}/{method}", and "ignore" takes patterns such as
     | "invoice-form/*". Parameters are never recorded.
     */

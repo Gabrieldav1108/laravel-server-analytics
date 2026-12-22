@@ -85,7 +85,7 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
 
     private function scheduleFlush(Schedule $schedule): void
     {
-        if (! ServerAnalytics::enabled()) {
+        if (! ServerAnalytics::enabled() || ServerAnalytics::deliversToQueue()) {
             return;
         }
 

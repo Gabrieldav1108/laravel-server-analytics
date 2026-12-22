@@ -16,6 +16,7 @@
         "illuminate/database": "^12.0|^13.0",
         "illuminate/encryption": "^12.0|^13.0",
         "illuminate/http": "^12.0|^13.0",
+        "illuminate/queue": "^12.0|^13.0",
         "illuminate/redis": "^12.0|^13.0",
         "illuminate/routing": "^12.0|^13.0",
         "illuminate/support": "^12.0|^13.0",
@@ -24,16 +25,16 @@
     "require-dev": {
         "larastan/larastan": "^3.0",
         "laravel/pint": "^1.18",
-        "livewire/livewire": "^4.0",
+        "livewire/livewire": "^3.7|^4.0",
         "orchestra/testbench": "^10.0|^11.0",
         "pestphp/pest": "^3.0|^4.0",
         "pestphp/pest-plugin-laravel": "^3.0|^4.0"
     },
     "suggest": {
-        "livewire/livewire": "Records the methods called from Livewire screens as ui.action events (^4.0)."
+        "livewire/livewire": "Records the methods called from Livewire screens as ui.action events (^3.7 or ^4.0)."
     },
     "conflict": {
-        "livewire/livewire": "<4.0"
+        "livewire/livewire": "<3.7"
     },
     "autoload": {
         "psr-4": {

@@ -31,9 +31,12 @@ class ServerAnalytics
 
     public static function enabled(): bool
     {
-        return (bool) config('server-analytics.enabled')
-            && filled(config('server-analytics.endpoint'))
-            && filled(config('server-analytics.token'));
+        return (bool) config('server-analytics.enabled') && self::deliveryIsConfigured();
+    }
+
+    public static function deliversToQueue(): bool
+    {
+        return config('server-analytics.delivery') === 'queue';
     }
 
     public static function sessionHash(): ?string
@@ -48,5 +51,14 @@ class ServerAnalytics
     public static function stringOrNull(mixed $value): ?string
     {
         return is_scalar($value) && $value !== '' ? (string) $value : null;
+    }
+
+    private static function deliveryIsConfigured(): bool
+    {
+        return match (config('server-analytics.delivery')) {
+            'queue' => filled(config('server-analytics.queue.system')) && filled(config('server-analytics.queue.connection')),
+            'http' => filled(config('server-analytics.endpoint')) && filled(config('server-analytics.token')),
+            default => false,
+        };
     }
 }

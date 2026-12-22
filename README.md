@@ -42,7 +42,7 @@ which follows the [contract](#endpoint-contract) below.
 - **Business actions.** `Analytics::action('invoice.cancelled', $invoice)`
   records the action name and the model type and key, plus optional
   properties restricted to slugs, bounded integers and booleans.
-- **Livewire actions.** With Livewire 4 installed, every method called from a
+- **Livewire actions.** With Livewire installed, every method called from a
   screen (`invoice-form/save`) and whether it worked, failed validation or
   broke. No code needed, and parameters are never recorded.
 - **Active time.** Optional. How long each screen was used: tab visible and
@@ -54,7 +54,8 @@ which follows the [contract](#endpoint-contract) below.
   on. If the endpoint is down, events wait in Redis and are retried the next
   minute.
 - **Off by default.** Nothing is recorded until an endpoint and a token are
-  set, so local and development environments stay quiet.
+  set, or the [queue delivery](#delivering-through-a-queue) is
+  chosen, so local and development environments stay quiet.
 
 ## Requirements
 
@@ -62,7 +63,7 @@ which follows the [contract](#endpoint-contract) below.
 |---|---|
 | PHP | 8.2 or higher |
 | Laravel | 12.x or 13.x |
-| Livewire | Optional. 4.x to record Livewire actions |
+| Livewire | Optional. 3.7+ or 4.x to record Livewire actions |
 | Redis | Any version supported by Laravel |
 | Scheduler | `php artisan schedule:run` in the cron |
 
@@ -85,7 +86,7 @@ The service provider is auto-discovered. Out of the box it:
 
 - prepends the `RecordPageView` middleware to the `web` middleware group;
 - listens to the `Login`, `Logout` and `Failed` authentication events;
-- records the methods called from Livewire screens, when Livewire 4 is
+- records the methods called from Livewire screens, when Livewire is
   installed;
 - schedules `server-analytics:flush` every minute, without overlapping, while
   the endpoint and the token are set.
@@ -127,7 +128,7 @@ recorded without them. Nothing is thrown to your code.
 
 ### Livewire actions
 
-With Livewire 4 installed, each method called from a screen is recorded as a
+With Livewire installed, each method called from a screen is recorded as a
 `ui.action` event, with no code in your components. The name is
 `{component}/{method}`, with `::` turned into `.`, and `http_status` tells the
 result:
@@ -154,6 +155,8 @@ Good to know:
 
 - `wire:init`, `x-init`, `wire:intersect` and `$wire.method()` are recorded as
   well. Use `ignore` or `#[NotRecorded]` for the noisy ones.
+- Livewire 3 does not tell `wire:poll` apart from a click, so a polled method
+  is recorded at every tick. Mark it with `#[NotRecorded]`.
 - Methods with `#[Json]` are always recorded as `200`.
 - Renaming a component or a method starts a new series.
 - Use `Analytics::action()` for what happened in the business; `ui.action` only
@@ -246,11 +249,56 @@ Route::middleware(['api', RecordPageView::class])->group(...);
   tries again the next minute;
 - drops events older than `backlog_days`, with a warning in the log.
 
+### Delivering through a queue
+
+When the application that stores the events reaches the same Redis, skip the
+endpoint, the token and the scheduled command. Each event becomes a
+`StoreEventJob` on a queue that application works.
+
+In the applications that record:
+
+```env
+SERVER_ANALYTICS_DELIVERY=queue
+SERVER_ANALYTICS_SYSTEM=billing
+SERVER_ANALYTICS_QUEUE_CONNECTION=analytics
+```
+
+In the application that stores, install the package, bind the receiver and run
+a worker for the queue:
+
+```php
+use Gabrieldav1108\ServerAnalytics\Contracts\EventReceiver;
+
+$this->app->bind(EventReceiver::class, StoreEvent::class);
+```
+
+```bash
+php artisan queue:work analytics --queue=events
+```
+
+The receiver gets the system name and the event, in the format of the
+[endpoint contract](#endpoint-contract). A job that fails is tried 5 times over
+about 80 minutes, so store with `event_id` as a unique key.
+
+- Create the `analytics` connection in `config/queue.php` and
+  `config/database.php`, on both sides, with the same Redis `prefix`. Laravel
+  uses one prefix per application by default.
+- Events are dispatched during the request. Use short timeouts in that
+  connection.
+- Send what is waiting before changing `delivery`: set
+  `SERVER_ANALYTICS_ENABLED=false` and run `server-analytics:flush`.
+- Whoever can write to the queue can run jobs in the application that stores
+  the events. Only share that Redis with applications you trust.
+
 ## Configuration
 
 | Option | Env | Default | Description |
 |---|---|---|---|
 | `enabled` | `SERVER_ANALYTICS_ENABLED` | `true` | Turns recording and sending off |
+| `delivery` | `SERVER_ANALYTICS_DELIVERY` | `http` | `http` sends to the endpoint; `queue` dispatches a job per event |
+| `queue.system` | `SERVER_ANALYTICS_SYSTEM` | `null` | Name of this application, for the `queue` delivery |
+| `queue.connection` | `SERVER_ANALYTICS_QUEUE_CONNECTION` | `null` | Queue connection, for the `queue` delivery |
+| `queue.name` | `SERVER_ANALYTICS_QUEUE` | `events` | Queue name, for the `queue` delivery |
 | `endpoint` | `SERVER_ANALYTICS_ENDPOINT` | `null` | Full URL that receives the batches |
 | `token` | `SERVER_ANALYTICS_TOKEN` | `null` | Sent as `Authorization: Bearer` |
 | `redis_connection` | `SERVER_ANALYTICS_REDIS_CONNECTION` | `default` | Redis connection that holds the queue |

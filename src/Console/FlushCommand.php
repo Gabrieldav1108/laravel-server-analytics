@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gabrieldav1108\ServerAnalytics\Console;
 
 use Gabrieldav1108\ServerAnalytics\EventQueue;
+use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
 use Illuminate\Console\Command;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Carbon;
@@ -19,6 +20,12 @@ class FlushCommand extends Command
 
     public function handle(EventQueue $queue): int
     {
+        if (ServerAnalytics::deliversToQueue()) {
+            $this->components->info('Nothing to send: with the "queue" delivery, the queue workers handle the events.');
+
+            return self::SUCCESS;
+        }
+
         $batchSize = (int) config('server-analytics.batch_size');
 
         while (($batch = $queue->peek($batchSize)) !== []) {

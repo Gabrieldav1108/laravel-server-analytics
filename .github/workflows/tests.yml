@@ -13,6 +13,7 @@ jobs:
       matrix:
         php: ['8.2', '8.3', '8.4']
         laravel: ['12.*', '13.*']
+        livewire: ['^3.7', '^4.0']
         include:
           - laravel: '12.*'
             testbench: '10.*'
@@ -21,7 +22,7 @@ jobs:
         exclude:
           - php: '8.2'
             laravel: '13.*'
-    name: PHP ${{ matrix.php }} / Laravel ${{ matrix.laravel }}
+    name: PHP ${{ matrix.php }} / Laravel ${{ matrix.laravel }} / Livewire ${{ matrix.livewire }}
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -29,7 +30,7 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: none
       - run: |
-          composer require "illuminate/support:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --dev --no-interaction --no-update
+          composer require "illuminate/support:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" "livewire/livewire:${{ matrix.livewire }}" --dev --no-interaction --no-update
           composer update --prefer-dist --no-interaction --with-all-dependencies
       - run: vendor/bin/pest
       - run: vendor/bin/pint --test
