@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-22
+
+### Added
+
+- Livewire 4 integration: every method called from a screen is recorded as a
+  `ui.action` event named `{component}/{method}`, with the result in
+  `http_status` (200, 422 for a failed validation, or the status of the
+  exception). Parameters are never recorded. Turn it off with
+  `SERVER_ANALYTICS_LIVEWIRE_ACTIONS=false`, or skip names with
+  `livewire_actions.ignore` and the `#[NotRecorded]` attribute.
+- `Recorder::NAME_PATTERN`, the pattern of the event name, for endpoints to
+  reuse.
+
+### Changed
+
+- Conflicts with Livewire below 4.0. Livewire remains optional.
+
+### Upgrade notes
+
+- **Update the endpoint first.** An endpoint that does not know `ui.action`
+  rejects these events, and rejected events are not sent again.
+- The number of events grows with the clicks. Turn it on one application at a
+  time and measure.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
@@ -48,6 +72,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Redis queue and the `server-analytics:flush` command, scheduled every
   minute while the endpoint and the token are set.
 
+[0.3.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.2.0
 [0.1.1]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.1.1
 [0.1.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.1.0
