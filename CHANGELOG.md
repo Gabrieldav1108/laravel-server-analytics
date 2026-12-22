@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- `delivery` option. `queue` dispatches one `StoreEventJob` per event, for
+  another application to work, with no endpoint, token or scheduled command.
+  `http` stays the default.
+- `EventReceiver` contract, bound by the application that stores the events.
+- Livewire 3.7+ support. Livewire 3 does not tell `wire:poll` apart: mark
+  polled methods with `#[NotRecorded]`.
+
+### Fixed
+
+- An event that cannot be encoded as JSON is dropped with a warning, instead of
+  queueing an empty item that blocked every later flush.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -72,6 +88,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Redis queue and the `server-analytics:flush` command, scheduled every
   minute while the endpoint and the token are set.
 
+[0.4.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.2.0
 [0.1.1]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.1.1
