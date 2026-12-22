@@ -42,6 +42,9 @@ which follows the [contract](#endpoint-contract) below.
 - **Business actions.** `Analytics::action('invoice.cancelled', $invoice)`
   records the action name and the model type and key, plus optional
   properties restricted to slugs, bounded integers and booleans.
+- **Livewire actions.** With Livewire 4 installed, every method called from a
+  screen (`invoice-form/save`) and whether it worked, failed validation or
+  broke. No code needed, and parameters are never recorded.
 - **Active time.** Optional. How long each screen was used: tab visible and
   an interaction in the last 60 seconds.
 - **Multi-tenant aware.** Tag every event with the current tenant, user and
@@ -59,6 +62,7 @@ which follows the [contract](#endpoint-contract) below.
 |---|---|
 | PHP | 8.2 or higher |
 | Laravel | 12.x or 13.x |
+| Livewire | Optional. 4.x to record Livewire actions |
 | Redis | Any version supported by Laravel |
 | Scheduler | `php artisan schedule:run` in the cron |
 
@@ -81,6 +85,8 @@ The service provider is auto-discovered. Out of the box it:
 
 - prepends the `RecordPageView` middleware to the `web` middleware group;
 - listens to the `Login`, `Logout` and `Failed` authentication events;
+- records the methods called from Livewire screens, when Livewire 4 is
+  installed;
 - schedules `server-analytics:flush` every minute, without overlapping, while
   the endpoint and the token are set.
 
@@ -118,6 +124,43 @@ Analytics::action('report.exported', null, ['format' => 'xlsx', 'rows' => 120, '
 
 Invalid properties are dropped with a warning in the log, and the action is
 recorded without them. Nothing is thrown to your code.
+
+### Livewire actions
+
+With Livewire 4 installed, each method called from a screen is recorded as a
+`ui.action` event, with no code in your components. The name is
+`{component}/{method}`, with `::` turned into `.`, and `http_status` tells the
+result:
+
+| `http_status` | When |
+|---|---|
+| `200` | The method finished |
+| `422` | The validation failed |
+| `403`, `404`, ... | Authorization, model not found or HTTP exception |
+| `500` | Any other exception, even when the component handles it in `exception()` |
+
+Not recorded: magic actions (`$refresh`, `$set`), `wire:model` updates,
+`wire:poll`, events received with `#[On]`, file upload internals and the names
+matched by `livewire_actions.ignore`. To skip a method or a whole component:
+
+```php
+use Gabrieldav1108\ServerAnalytics\Attributes\NotRecorded;
+
+#[NotRecorded]
+public function heartbeat(): void {}
+```
+
+Good to know:
+
+- `wire:init`, `x-init`, `wire:intersect` and `$wire.method()` are recorded as
+  well. Use `ignore` or `#[NotRecorded]` for the noisy ones.
+- Methods with `#[Json]` are always recorded as `200`.
+- Renaming a component or a method starts a new series.
+- Use `Analytics::action()` for what happened in the business; `ui.action` only
+  tells what was used on the screen.
+
+**Update the endpoint before the applications.** An endpoint that does not know
+`ui.action` rejects these events, and rejected events are not sent again.
 
 ### Identifying the tenant, the user and the plan
 
@@ -217,6 +260,8 @@ Route::middleware(['api', RecordPageView::class])->group(...);
 | `backlog_days` | | `7` | Older events are dropped instead of sent |
 | `middleware_groups` | | `['web']` | Groups that record page views |
 | `screen_time.path` | `SERVER_ANALYTICS_SCREEN_TIME_PATH` | `_sa/screen-time` | Route that receives the active time |
+| `livewire_actions.enabled` | `SERVER_ANALYTICS_LIVEWIRE_ACTIONS` | `true` | Records the methods called from Livewire screens |
+| `livewire_actions.ignore` | | Modal and upload internals | Patterns of `{component}/{method}` to skip |
 
 ## Endpoint contract
 
@@ -245,12 +290,13 @@ Route::middleware(['api', RecordPageView::class])->group(...);
 | Field | Content |
 |---|---|
 | `event_id` | UUID v7. The same event may arrive twice after a retry; use it to deduplicate. |
-| `type` | `page.view`, `page.active`, `session.login`, `session.logout`, `session.login_failed` or `action` |
-| `name` | Route pattern for `page.view` and `page.active`, guard name for `session.*`, action name for `action` |
+| `type` | `page.view`, `page.active`, `session.login`, `session.logout`, `session.login_failed`, `action` or `ui.action` |
+| `name` | Route pattern for `page.view` and `page.active`, guard name for `session.*`, action name for `action`, `{component}/{method}` for `ui.action`. Matches `^[A-Za-z0-9_.\-\/{}?]{1,150}$`. |
 | `tenant`, `user_id` | From the resolver. `null` when unknown. |
 | `plan` | From the resolver. `null` when unknown or invalid. |
 | `occurred_at` | ISO 8601 with milliseconds and offset. On `page.active`, the moment the visit ended. |
-| `duration_ms`, `http_status` | Only on `page.view` |
+| `duration_ms` | Only on `page.view` |
+| `http_status` | On `page.view`, and on `ui.action` with the result of the method |
 | `active_ms` | Only on `page.active`: active time of the visit, 1,000 to 43,200,000 |
 | `subject_type`, `subject_id` | Only on `action`: the model's morph class and key |
 | `properties` | Only on `action`: object with the properties, or `null` |
@@ -273,6 +319,9 @@ again. The response may list the rejected events as
 - The session ID is never sent, only a keyed hash of it.
 - The IP is sent because access logs usually need it. Drop it on the endpoint
   if you do not.
+- Livewire actions record the component, the method and the result, never the
+  parameters, the field values or the exception message. They tell what each
+  person clicked: check your legal basis before turning them on.
 - The screen-time script never sends the URL. It posts only the encrypted
   token rendered by the server and the active time, to your own application.
 - Active time is recorded per user. It can measure how much each person works

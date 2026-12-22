@@ -12,4 +12,5 @@ enum EventType: string
     case PageView = 'page.view';
     case PageActive = 'page.active';
     case Action = 'action';
+    case UiAction = 'ui.action';
 }

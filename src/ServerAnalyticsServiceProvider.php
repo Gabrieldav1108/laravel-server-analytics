@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Gabrieldav1108\ServerAnalytics;
 
+use Closure;
 use Gabrieldav1108\ServerAnalytics\Console\FlushCommand;
 use Gabrieldav1108\ServerAnalytics\Http\Middleware\RecordPageView;
 use Gabrieldav1108\ServerAnalytics\Listeners\RecordAuthentication;
+use Gabrieldav1108\ServerAnalytics\Listeners\RecordLivewireAction;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
@@ -16,12 +18,16 @@ use Illuminate\Foundation\Http\Kernel as HttpKernel;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Component;
+use Livewire\EventBus;
+use Throwable;
 
 class ServerAnalyticsServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/server-analytics.php', 'server-analytics');
+        $this->app->singleton(RecordLivewireAction::class);
     }
 
     public function boot(): void
@@ -38,6 +44,8 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         Event::listen(Logout::class, [RecordAuthentication::class, 'logout']);
         Event::listen(Failed::class, [RecordAuthentication::class, 'failed']);
 
+        $this->listenToLivewire();
+
         $this->callAfterResolving(Kernel::class, $this->registerMiddleware(...));
 
         if ($this->app->runningInConsole()) {
@@ -45,6 +53,21 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, $this->scheduleFlush(...));
+    }
+
+    private function listenToLivewire(): void
+    {
+        if (! class_exists(EventBus::class) || ! $this->app->bound(EventBus::class)) {
+            return;
+        }
+
+        $eventBus = $this->app->make(EventBus::class);
+
+        $eventBus->on('call', static fn (Component $component, string $method, mixed $params, mixed $context, mixed $returnEarly, ?array $metadata = null): ?Closure => app(RecordLivewireAction::class)->call($component, $method, $metadata ?? []));
+
+        $eventBus->on('exception', static function (object $target, Throwable $exception): void {
+            app(RecordLivewireAction::class)->exception($target, $exception);
+        });
     }
 
     private function registerMiddleware(Kernel $kernel): void

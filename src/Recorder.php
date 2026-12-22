@@ -12,6 +12,8 @@ use Throwable;
 
 class Recorder
 {
+    public const NAME_PATTERN = '/^[A-Za-z0-9_.\-\/{}?]{1,150}$/';
+
     public const PLAN_PATTERN = '/^[A-Za-z0-9_\-]{1,30}$/';
 
     public function __construct(private readonly EventQueue $queue) {}

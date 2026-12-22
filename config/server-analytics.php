@@ -54,4 +54,21 @@ return [
         'path' => env('SERVER_ANALYTICS_SCREEN_TIME_PATH', '_sa/screen-time'),
     ],
 
+    /*
+    | Records the methods called from Livewire 4 screens as "ui.action". Names
+    | are "{component}/{method}", and "ignore" takes patterns such as
+    | "invoice-form/*". Parameters are never recorded.
+    */
+    'livewire_actions' => [
+        'enabled' => (bool) env('SERVER_ANALYTICS_LIVEWIRE_ACTIONS', true),
+
+        'ignore' => [
+            'wire-elements-modal/*',
+            '*/_startUpload',
+            '*/_finishUpload',
+            '*/_uploadErrored',
+            '*/_removeUpload',
+        ],
+    ],
+
 ];
