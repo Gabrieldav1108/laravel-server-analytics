@@ -47,6 +47,8 @@ which follows the [contract](#endpoint-contract) below.
   broke. No code needed, and parameters are never recorded.
 - **Active time.** Optional. How long each screen was used: tab visible and
   an interaction in the last 60 seconds.
+- **Exceptions.** Optional. Every exception your application reports, with
+  where it happened, sent to the same place as the events.
 - **Multi-tenant aware.** Tag every event with the current tenant, user and
   plan.
 - **Never in the way.** Page views are recorded after the response is sent.
@@ -290,6 +292,49 @@ about 80 minutes, so store with `event_id` as a unique key.
 - Whoever can write to the queue can run jobs in the application that stores
   the events. Only share that Redis with applications you trust.
 
+### Exceptions
+
+With the [queue delivery](#delivering-through-a-queue), the package can also
+send the exceptions your application reports. It is off by default:
+
+```env
+SERVER_ANALYTICS_EXCEPTIONS=true
+```
+
+There is nothing to change in `Handler.php` or `bootstrap/app.php`. Your log
+and your other `reportable` callbacks keep working, and what Laravel does not
+report (validation, 404, `$dontReport`) is not sent.
+
+In the application that stores, bind the receiver. The same worker runs it:
+
+```php
+use Gabrieldav1108\ServerAnalytics\Contracts\ExceptionReceiver;
+
+$this->app->bind(ExceptionReceiver::class, StoreException::class);
+```
+
+| Field | Content |
+|---|---|
+| `exception_id` | UUID v7. Use it to deduplicate, as jobs may run twice. |
+| `class` | Class of the exception |
+| `message` | Message, followed by the messages of the previous exceptions. Up to 5,000 characters. |
+| `file`, `line` | First line of your own code in the trace, relative to the project; where it was thrown when there is none |
+| `trace` | Up to 20 `file:line`, starting where it was thrown. Never the arguments. |
+| `origin_type`, `origin` | `route`, `livewire`, `command` or `job`, and its name. `null` when unknown. |
+| `tenant`, `user_id` | From the resolver |
+| `occurred_at` | ISO 8601 with milliseconds and offset |
+
+Good to know:
+
+- **Messages are not masked.** They are sent as they are, including the values
+  of a failed SQL query, and may carry personal data or secrets.
+- The same error (class, file and line) is sent at most 30 times a minute. The
+  count uses the default cache: when the cache is down, exceptions are dropped
+  with a warning in the log.
+- An exception with its own `report()` method, or a `reportable` callback that
+  returns `false` or uses `stop()`, ends the reporting before this package.
+- A failure while storing an exception is not sent, so it cannot loop.
+
 ## Configuration
 
 | Option | Env | Default | Description |
@@ -310,6 +355,8 @@ about 80 minutes, so store with `event_id` as a unique key.
 | `screen_time.path` | `SERVER_ANALYTICS_SCREEN_TIME_PATH` | `_sa/screen-time` | Route that receives the active time |
 | `livewire_actions.enabled` | `SERVER_ANALYTICS_LIVEWIRE_ACTIONS` | `true` | Records the methods called from Livewire screens |
 | `livewire_actions.ignore` | | Modal and upload internals | Patterns of `{component}/{method}` to skip |
+| `exceptions.enabled` | `SERVER_ANALYTICS_EXCEPTIONS` | `false` | Sends the reported exceptions, with the `queue` delivery |
+| `exceptions.per_minute` | | `30` | Limit of the same error per minute |
 
 ## Endpoint contract
 
@@ -361,7 +408,9 @@ again. The response may list the rejected events as
 ## Privacy
 
 - The real URL, the query string, request bodies and model attributes are
-  never recorded.
+  never recorded in events.
+- Exceptions, when turned on, carry their raw message, which may hold any of
+  that. Restrict who can read them and for how long they are kept.
 - A failed login records the guard, the IP and the time, never the typed
   credentials.
 - The session ID is never sent, only a keyed hash of it.

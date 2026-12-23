@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Exception recording: every exception Laravel reports is sent as a
+  `StoreExceptionJob`, with its message, trace (files and lines only) and the
+  route, Livewire component, command or job where it happened. Off by default,
+  turned on with `SERVER_ANALYTICS_EXCEPTIONS=true`, and only with the `queue`
+  delivery. Messages are not masked.
+- `ExceptionReceiver` contract, bound by the application that stores the
+  exceptions.
+
+### Upgrade notes
+
+- **Update the application that stores first.** Without the job class and a
+  bound `ExceptionReceiver`, its worker fails these jobs.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

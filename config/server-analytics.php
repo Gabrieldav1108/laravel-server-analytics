@@ -85,4 +85,16 @@ return [
         ],
     ],
 
+    /*
+    | Sends the exceptions your application reports, one StoreExceptionJob per
+    | exception. Only works with the "queue" delivery. Messages are sent as they
+    | are, SQL values included: only turn it on when the application that stores
+    | them may hold that data. "per_minute" limits each distinct error.
+    */
+    'exceptions' => [
+        'enabled' => (bool) env('SERVER_ANALYTICS_EXCEPTIONS', false),
+
+        'per_minute' => 30,
+    ],
+
 ];

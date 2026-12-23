@@ -8,13 +8,20 @@ use Closure;
 use Gabrieldav1108\ServerAnalytics\Console\FlushCommand;
 use Gabrieldav1108\ServerAnalytics\Http\Middleware\RecordPageView;
 use Gabrieldav1108\ServerAnalytics\Listeners\RecordAuthentication;
+use Gabrieldav1108\ServerAnalytics\Listeners\RecordException;
 use Gabrieldav1108\ServerAnalytics\Listeners\RecordLivewireAction;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Console\Events\CommandFinished;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
+use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -28,6 +35,8 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
     {
         $this->mergeConfigFrom(__DIR__.'/../config/server-analytics.php', 'server-analytics');
         $this->app->singleton(RecordLivewireAction::class);
+        $this->app->singleton(ExceptionOrigin::class);
+        $this->app->singleton(RecordException::class);
     }
 
     public function boot(): void
@@ -45,6 +54,7 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         Event::listen(Failed::class, [RecordAuthentication::class, 'failed']);
 
         $this->listenToLivewire();
+        $this->listenToExceptions();
 
         $this->callAfterResolving(Kernel::class, $this->registerMiddleware(...));
 
@@ -67,6 +77,26 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
 
         $eventBus->on('exception', static function (object $target, Throwable $exception): void {
             app(RecordLivewireAction::class)->exception($target, $exception);
+            app(ExceptionOrigin::class)->livewireFailed($target, $exception);
+        });
+    }
+
+    private function listenToExceptions(): void
+    {
+        Event::listen(JobProcessing::class, [ExceptionOrigin::class, 'jobStarting']);
+        Event::listen(JobProcessed::class, [ExceptionOrigin::class, 'jobFinished']);
+        Event::listen(Looping::class, [ExceptionOrigin::class, 'forgetJobs']);
+        Event::listen(CommandStarting::class, [ExceptionOrigin::class, 'commandStarting']);
+        Event::listen(CommandFinished::class, [ExceptionOrigin::class, 'commandFinished']);
+
+        $this->callAfterResolving(ExceptionHandler::class, static function (ExceptionHandler $handler): void {
+            if (! method_exists($handler, 'reportable')) {
+                return;
+            }
+
+            $handler->reportable(static function (Throwable $exception): void {
+                app(RecordException::class)->record($exception);
+            });
         });
     }
 

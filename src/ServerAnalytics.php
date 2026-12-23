@@ -39,6 +39,11 @@ class ServerAnalytics
         return config('server-analytics.delivery') === 'queue';
     }
 
+    public static function recordsExceptions(): bool
+    {
+        return (bool) config('server-analytics.exceptions.enabled') && self::deliversToQueue() && self::enabled();
+    }
+
     public static function sessionHash(): ?string
     {
         if (! request()->hasSession()) {
