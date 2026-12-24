@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Gabrieldav1108\ServerAnalytics;
 
+use Gabrieldav1108\ServerAnalytics\Contracts\StoresExceptions;
 use Gabrieldav1108\ServerAnalytics\Enums\OriginType;
-use Gabrieldav1108\ServerAnalytics\Jobs\StoreExceptionJob;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Contracts\Queue\Job;
@@ -69,7 +69,13 @@ class ExceptionOrigin
 
     public function isStoringException(): bool
     {
-        return in_array(StoreExceptionJob::class, $this->jobs, true);
+        foreach ($this->jobs as $job) {
+            if (is_a($job, StoresExceptions::class, true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** @return array{origin_type: string|null, origin: string|null} */

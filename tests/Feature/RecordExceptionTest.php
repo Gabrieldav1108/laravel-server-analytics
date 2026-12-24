@@ -9,6 +9,7 @@ use Gabrieldav1108\ServerAnalytics\Jobs\StoreExceptionJob;
 use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
 use Gabrieldav1108\ServerAnalytics\ServerAnalyticsServiceProvider;
 use Gabrieldav1108\ServerAnalytics\Tests\Support\FailingJob;
+use Gabrieldav1108\ServerAnalytics\Tests\Support\FailingStorageJob;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Events\CommandFinished;
@@ -338,4 +339,12 @@ it('registers once even when the handler was resolved before the package booted'
     report(new RuntimeException('boom'));
 
     expect(sentExceptions())->toHaveCount(1);
+});
+
+it('does not send the failure of a job of the application that stores the exceptions', function (): void {
+    Queue::fake([StoreExceptionJob::class]);
+
+    expect(fn () => FailingStorageJob::dispatchSync())->toThrow(RuntimeException::class);
+
+    expect(sentExceptions())->toBeEmpty();
 });

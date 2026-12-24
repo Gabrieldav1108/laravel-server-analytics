@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Gabrieldav1108\ServerAnalytics\Jobs;
 
 use Gabrieldav1108\ServerAnalytics\Contracts\ExceptionReceiver;
+use Gabrieldav1108\ServerAnalytics\Contracts\StoresExceptions;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
-class StoreExceptionJob implements ShouldQueue
+class StoreExceptionJob implements ShouldQueue, StoresExceptions
 {
     use Queueable;
 

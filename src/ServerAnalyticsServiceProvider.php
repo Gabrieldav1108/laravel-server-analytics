@@ -18,6 +18,7 @@ use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
@@ -37,7 +38,8 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfigFrom(__DIR__.'/../config/server-analytics.php', 'server-analytics');
+        $this->mergeConfig();
+        $this->createQueueConnection();
         $this->app->singleton(RecordLivewireAction::class);
         $this->app->singleton(ExceptionOrigin::class);
         $this->app->singleton(RecordException::class);
@@ -67,6 +69,62 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, $this->scheduleFlush(...));
+    }
+
+    private function mergeConfig(): void
+    {
+        if ($this->app instanceof CachesConfiguration && $this->app->configurationIsCached()) {
+            return;
+        }
+
+        /** @var array<string, mixed> $defaults */
+        $defaults = require __DIR__.'/../config/server-analytics.php';
+
+        config()->set('server-analytics', $this->withDefaults($defaults, (array) config('server-analytics')));
+    }
+
+    /**
+     * @param  array<string, mixed>  $defaults
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function withDefaults(array $defaults, array $values): array
+    {
+        foreach ($values as $key => $value) {
+            $default = $defaults[$key] ?? null;
+
+            $defaults[$key] = is_array($value) && is_array($default) && ! array_is_list($default)
+                ? $this->withDefaults($default, $value)
+                : $value;
+        }
+
+        return $defaults;
+    }
+
+    private function createQueueConnection(): void
+    {
+        if (! ServerAnalytics::deliversToQueue() || ! ServerAnalytics::enabled()) {
+            return;
+        }
+
+        $name = (string) config('server-analytics.queue.connection');
+
+        if (config("queue.connections.{$name}") !== null) {
+            return;
+        }
+
+        config()->set("queue.connections.{$name}", [
+            'driver' => 'redis',
+            'connection' => $name,
+            'queue' => config('server-analytics.queue.name'),
+            'retry_after' => 90,
+            'block_for' => null,
+            'after_commit' => false,
+        ]);
+
+        if (config("database.redis.{$name}") === null) {
+            config()->set("database.redis.{$name}", config('server-analytics.queue.redis'));
+        }
     }
 
     private function listenToLivewire(): void

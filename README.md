@@ -169,8 +169,15 @@ Good to know:
 
 ### Identifying the tenant, the user and the plan
 
-Without a resolver, events carry `Auth::id()` and no tenant. Register a
-resolver to set them:
+Events carry `Auth::id()` and no tenant by default. When the tenant is in the
+session, name its key, in dot notation:
+
+```env
+SERVER_ANALYTICS_TENANT_SESSION_KEY=company.code
+```
+
+A value that does not match `^[A-Za-z0-9_\-]{1,20}$` is sent as `null`. For any
+other rule, register a resolver, which takes the place of both:
 
 ```php
 use Gabrieldav1108\ServerAnalytics\Actor;
@@ -257,13 +264,23 @@ When the application that stores the events reaches the same Redis, skip the
 endpoint, the token and the scheduled command. Each event becomes a
 `StoreEventJob` on a queue that application works.
 
-In the applications that record:
+In the applications that record, create `config/server-analytics.php`. Only
+write what differs from the defaults:
 
-```env
-SERVER_ANALYTICS_DELIVERY=queue
-SERVER_ANALYTICS_SYSTEM=billing
-SERVER_ANALYTICS_QUEUE_CONNECTION=analytics
+```php
+return [
+    'enabled' => (bool) env('SERVER_ANALYTICS_ENABLED', false),
+    'delivery' => 'queue',
+    'queue' => ['system' => 'billing'],
+    'tenant_session_key' => 'company.code',
+    'exceptions' => ['enabled' => true],
+];
 ```
+
+That is all: the package creates the `analytics` queue and Redis connections,
+on the server of your `REDIS_*` variables. When the events go to another Redis,
+set `SERVER_ANALYTICS_REDIS_HOST` and, if they differ, `_PORT`, `_USERNAME` and
+`_PASSWORD`. Do not work the `events` queue in these applications.
 
 In the application that stores, install the package, bind the receiver and run
 a worker for the queue:
@@ -282,11 +299,12 @@ The receiver gets the system name and the event, in the format of the
 [endpoint contract](#endpoint-contract). A job that fails is tried 5 times over
 about 80 minutes, so store with `event_id` as a unique key.
 
-- Create the `analytics` connection in `config/queue.php` and
-  `config/database.php`, on both sides, with the same Redis `prefix`. Laravel
-  uses one prefix per application by default.
-- Events are dispatched during the request. Use short timeouts in that
-  connection.
+- In the application that stores, create the `analytics` connection in
+  `config/queue.php` and `config/database.php`, with the Redis `prefix`
+  `analytics:` and database `0`, the defaults of the applications that record.
+- Events are dispatched during the request. The connection created by the
+  package waits at most 0.3 s to connect and 0.5 s to write. A connection with
+  the same name in your `config/queue.php` is used as it is.
 - Send what is waiting before changing `delivery`: set
   `SERVER_ANALYTICS_ENABLED=false` and run `server-analytics:flush`.
 - Whoever can write to the queue can run jobs in the application that stores
@@ -347,7 +365,9 @@ Good to know:
 - Not sent: what Laravel does not report when it is thrown in an Artisan command
   or only passed to `report()`, and `Log::error($exception->getMessage())`,
   which carries only text.
-- A failure while storing an exception is not sent, so it cannot loop.
+- A failure while storing an exception is not sent, so it cannot loop. If your
+  receiver dispatches a job of its own, implement the `StoresExceptions`
+  contract in that job.
 
 ## Configuration
 
@@ -356,8 +376,10 @@ Good to know:
 | `enabled` | `SERVER_ANALYTICS_ENABLED` | `true` | Turns recording and sending off |
 | `delivery` | `SERVER_ANALYTICS_DELIVERY` | `http` | `http` sends to the endpoint; `queue` dispatches a job per event |
 | `queue.system` | `SERVER_ANALYTICS_SYSTEM` | `null` | Name of this application, for the `queue` delivery |
-| `queue.connection` | `SERVER_ANALYTICS_QUEUE_CONNECTION` | `null` | Queue connection, for the `queue` delivery |
+| `queue.connection` | `SERVER_ANALYTICS_QUEUE_CONNECTION` | `analytics` | Queue connection, for the `queue` delivery. Created when it does not exist |
 | `queue.name` | `SERVER_ANALYTICS_QUEUE` | `events` | Queue name, for the `queue` delivery |
+| `queue.redis` | `SERVER_ANALYTICS_REDIS_HOST`, `_PORT`, `_USERNAME`, `_PASSWORD`, `_DB`, `_PREFIX` | `REDIS_*`, database `0`, prefix `analytics:` | Redis of the connection created by the package |
+| `tenant_session_key` | `SERVER_ANALYTICS_TENANT_SESSION_KEY` | `null` | Session key that holds the tenant |
 | `endpoint` | `SERVER_ANALYTICS_ENDPOINT` | `null` | Full URL that receives the batches |
 | `token` | `SERVER_ANALYTICS_TOKEN` | `null` | Sent as `Authorization: Bearer` |
 | `redis_connection` | `SERVER_ANALYTICS_REDIS_CONNECTION` | `default` | Redis connection that holds the queue |
