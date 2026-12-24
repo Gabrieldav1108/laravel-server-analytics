@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- The `queue` delivery creates its own queue and Redis connections, from the
+  `REDIS_*` variables or from `SERVER_ANALYTICS_REDIS_*`. Connections that
+  already exist are kept.
+- `tenant_session_key` option, to read the tenant from the session without a
+  resolver.
+- `StoresExceptions` contract, for the jobs of the application that stores the
+  exceptions: their failures are not sent.
+
+### Changed
+
+- `config/server-analytics.php` may hold only the options that differ. Missing
+  options inside a group, such as `exceptions.per_minute`, now use the default.
+  Lists are still replaced as a whole.
+- `queue.connection` defaults to `analytics`.
+
+### Upgrade notes
+
+- An application with the `queue` delivery and a system, but no connection, was
+  off. It now sends.
+
 ## [0.6.0] - 2026-12-23
 
 ### Changed
@@ -118,6 +142,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Redis queue and the `server-analytics:flush` command, scheduled every
   minute while the endpoint and the token are set.
 
+[0.7.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.7.0
 [0.6.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.4.0
