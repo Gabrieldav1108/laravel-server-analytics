@@ -7,9 +7,14 @@ namespace Gabrieldav1108\ServerAnalytics\Listeners;
 use Gabrieldav1108\ServerAnalytics\ExceptionOrigin;
 use Gabrieldav1108\ServerAnalytics\Jobs\StoreExceptionJob;
 use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Illuminate\View\ViewException;
 use Throwable;
 use WeakMap;
 
@@ -35,14 +40,42 @@ class RecordException
         $this->recorded = new WeakMap;
     }
 
+    public function requestHandled(RequestHandled $event): void
+    {
+        $exception = $event->response->exception ?? null;
+
+        if ($exception instanceof Throwable) {
+            $this->record($exception);
+        }
+    }
+
+    public function messageLogged(MessageLogged $event): void
+    {
+        foreach ($event->context as $value) {
+            if ($value instanceof Throwable) {
+                $this->record($value);
+            }
+        }
+    }
+
+    public function jobFailed(JobExceptionOccurred $event): void
+    {
+        $this->record($event->exception);
+    }
+
+    public function scheduledTaskFailed(ScheduledTaskFailed $event): void
+    {
+        $this->record($event->exception);
+    }
+
     public function record(Throwable $exception): void
     {
-        if ($this->recording || ! ServerAnalytics::recordsExceptions() || isset($this->recorded[$exception]) || $this->origin->isStoringException()) {
+        if ($this->recording || ! ServerAnalytics::recordsExceptions() || $this->wasRecorded($exception) || $this->origin->isStoringException()) {
             return;
         }
 
         $this->recording = true;
-        $this->recorded[$exception] = true;
+        $this->markAsRecorded($exception);
 
         try {
             $this->dispatch($exception);
@@ -50,6 +83,24 @@ class RecordException
             Log::warning('server-analytics: exception dropped', ['class' => $exception::class, 'error' => $failure->getMessage()]);
         } finally {
             $this->recording = false;
+        }
+    }
+
+    private function wasRecorded(Throwable $exception): bool
+    {
+        if (isset($this->recorded[$exception])) {
+            return true;
+        }
+
+        $previous = $exception->getPrevious();
+
+        return $exception instanceof ViewException && $previous !== null && $this->wasRecorded($previous);
+    }
+
+    private function markAsRecorded(Throwable $exception): void
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            $this->recorded[$current] = true;
         }
     }
 

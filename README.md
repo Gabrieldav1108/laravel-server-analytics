@@ -47,8 +47,8 @@ which follows the [contract](#endpoint-contract) below.
   broke. No code needed, and parameters are never recorded.
 - **Active time.** Optional. How long each screen was used: tab visible and
   an interaction in the last 60 seconds.
-- **Exceptions.** Optional. Every exception your application reports, with
-  where it happened, sent to the same place as the events.
+- **Exceptions.** Optional. The exceptions of your application, reported or
+  not, with where they happened, sent to the same place as the events.
 - **Multi-tenant aware.** Tag every event with the current tenant, user and
   plan.
 - **Never in the way.** Page views are recorded after the response is sent.
@@ -295,15 +295,26 @@ about 80 minutes, so store with `event_id` as a unique key.
 ### Exceptions
 
 With the [queue delivery](#delivering-through-a-queue), the package can also
-send the exceptions your application reports. It is off by default:
+send the exceptions of your application. It is off by default:
 
 ```env
 SERVER_ANALYTICS_EXCEPTIONS=true
 ```
 
 There is nothing to change in `Handler.php` or `bootstrap/app.php`. Your log
-and your other `reportable` callbacks keep working, and what Laravel does not
-report (validation, 404, `$dontReport`) is not sent.
+and your other `reportable` callbacks keep working. Each exception is sent once,
+from the first of these places it goes through:
+
+- **Reported**, by Laravel or by `report($exception)` in a `catch`.
+- **Logged** with the exception in the context, at any level:
+  `Log::error('Could not load.', ['exception' => $exception])`.
+- **Answered by a request**, even when Laravel does not report it: validation,
+  401, 403, 404, 419 and `$dontReport`.
+- **Thrown in a Livewire method**, even when it never leaves the component.
+- **Thrown in a job or a scheduled task.**
+
+PHP tells nobody about an exception caught and discarded. Call
+`report($exception)` in that `catch` to send it.
 
 In the application that stores, bind the receiver. The same worker runs it:
 
@@ -331,8 +342,11 @@ Good to know:
 - The same error (class, file and line) is sent at most 30 times a minute. The
   count uses the default cache: when the cache is down, exceptions are dropped
   with a warning in the log.
-- An exception with its own `report()` method, or a `reportable` callback that
-  returns `false` or uses `stop()`, ends the reporting before this package.
+- Validation errors and 404s are part of normal use, bots included: expect many
+  more exceptions than in your log. The message of a 404 carries the path.
+- Not sent: what Laravel does not report when it is thrown in an Artisan command
+  or only passed to `report()`, and `Log::error($exception->getMessage())`,
+  which carries only text.
 - A failure while storing an exception is not sent, so it cannot loop.
 
 ## Configuration
@@ -355,7 +369,7 @@ Good to know:
 | `screen_time.path` | `SERVER_ANALYTICS_SCREEN_TIME_PATH` | `_sa/screen-time` | Route that receives the active time |
 | `livewire_actions.enabled` | `SERVER_ANALYTICS_LIVEWIRE_ACTIONS` | `true` | Records the methods called from Livewire screens |
 | `livewire_actions.ignore` | | Modal and upload internals | Patterns of `{component}/{method}` to skip |
-| `exceptions.enabled` | `SERVER_ANALYTICS_EXCEPTIONS` | `false` | Sends the reported exceptions, with the `queue` delivery |
+| `exceptions.enabled` | `SERVER_ANALYTICS_EXCEPTIONS` | `false` | Sends the exceptions, with the `queue` delivery |
 | `exceptions.per_minute` | | `30` | Limit of the same error per minute |
 
 ## Endpoint contract

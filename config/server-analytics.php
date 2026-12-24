@@ -86,8 +86,8 @@ return [
     ],
 
     /*
-    | Sends the exceptions your application reports, one StoreExceptionJob per
-    | exception. Only works with the "queue" delivery. Messages are sent as they
+    | Sends the exceptions of your application, reported or not, one
+    | StoreExceptionJob per exception. Only works with the "queue" delivery. Messages are sent as they
     | are, SQL values included: only turn it on when the application that stores
     | them may hold that data. "per_minute" limits each distinct error.
     */

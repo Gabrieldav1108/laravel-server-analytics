@@ -9,15 +9,19 @@ use Gabrieldav1108\ServerAnalytics\Jobs\StoreExceptionJob;
 use Gabrieldav1108\ServerAnalytics\ServerAnalytics;
 use Gabrieldav1108\ServerAnalytics\ServerAnalyticsServiceProvider;
 use Gabrieldav1108\ServerAnalytics\Tests\Support\FailingJob;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\QueryException;
+use Illuminate\Session\TokenMismatchException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\ViewException;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\NullOutput;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -77,16 +81,92 @@ it('is off by default', function (): void {
     expect((require __DIR__.'/../../config/server-analytics.php')['exceptions']['enabled'])->toBeFalse();
 });
 
-it('skips what Laravel does not report', function (Closure $exception): void {
+it('sends what Laravel does not report when it answers the request', function (Closure $exception, int $status): void {
+    Queue::fake();
+    Route::get('invoices/{invoice}', fn () => throw $exception());
+
+    $this->getJson('invoices/9')->assertStatus($status);
+
+    $sent = sentExceptions();
+    expect($sent)->toHaveCount(1)
+        ->and($sent[0])->toMatchArray(['class' => $exception()::class, 'origin_type' => 'route', 'origin' => 'invoices/{invoice}']);
+})->with([
+    'not found' => [fn (): Throwable => new NotFoundHttpException('Gone'), 404],
+    'validation' => [fn (): Throwable => ValidationException::withMessages(['name' => 'required']), 422],
+    'unauthenticated' => [fn (): Throwable => new AuthenticationException, 401],
+    'forbidden' => [fn (): Throwable => new AuthorizationException, 403],
+    'expired session' => [fn (): Throwable => new TokenMismatchException, 419],
+]);
+
+it('sends the request for a page that does not exist', function (): void {
     Queue::fake();
 
-    report($exception());
+    $this->get('missing-page')->assertNotFound();
+
+    expect(array_column(sentExceptions(), 'class'))->toBe([NotFoundHttpException::class]);
+});
+
+it('sends an exception that reports itself', function (): void {
+    Queue::fake();
+    Route::get('invoices', fn () => throw new class('boom') extends RuntimeException
+    {
+        public function report(): void {}
+    });
+
+    $this->get('invoices')->assertInternalServerError();
+
+    expect(array_column(sentExceptions(), 'message'))->toBe(['boom']);
+});
+
+it('sends a caught exception that only went to the log', function (string $key): void {
+    Queue::fake();
+
+    try {
+        throw new RuntimeException('boom');
+    } catch (RuntimeException $exception) {
+        Log::error('Could not load.', [$key => $exception]);
+    }
+
+    expect(array_column(sentExceptions(), 'message'))->toBe(['boom']);
+})->with(['exception', 'error']);
+
+it('ignores what goes to the log without an exception', function (): void {
+    Queue::fake();
+
+    Log::error('Could not load.', ['error' => 'boom']);
 
     Queue::assertNothingPushed();
-})->with([
-    'not found' => [fn (): Throwable => new NotFoundHttpException],
-    'validation' => [fn (): Throwable => ValidationException::withMessages(['name' => 'required'])],
-]);
+});
+
+it('sends what Laravel does not report from a job', function (): void {
+    Queue::fake([StoreExceptionJob::class]);
+
+    expect(fn () => dispatch_sync(new FailingJob(NotFoundHttpException::class)))->toThrow(NotFoundHttpException::class);
+
+    $sent = sentExceptions();
+    expect($sent)->toHaveCount(1)
+        ->and($sent[0])->toMatchArray(['class' => NotFoundHttpException::class, 'origin_type' => 'job', 'origin' => FailingJob::class]);
+});
+
+it('counts once an exception wrapped by the view that rendered it', function (): void {
+    Queue::fake();
+    $exception = new RuntimeException('boom');
+
+    Log::error('Could not render.', ['exception' => $exception]);
+    report(new ViewException('boom (View: invoices)', 0, 1, __FILE__, __LINE__, $exception));
+
+    expect(sentExceptions())->toHaveCount(1);
+});
+
+it('counts once an exception that the application maps to another', function (): void {
+    Queue::fake();
+    app(ExceptionHandler::class)->map(LogicException::class, fn (LogicException $exception): RuntimeException => new RuntimeException('mapped', 0, $exception));
+    Route::get('invoices', fn () => throw new LogicException('original'));
+
+    $this->get('invoices')->assertInternalServerError();
+
+    expect(sentExceptions())->toHaveCount(1);
+});
 
 it('keeps the callbacks and the log of the application working', function (): void {
     Queue::fake();

@@ -15,10 +15,14 @@ use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Console\Events\CommandFinished;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Queue\Events\JobExceptionOccurred;
 use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\Looping;
@@ -78,6 +82,7 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         $eventBus->on('exception', static function (object $target, Throwable $exception): void {
             app(RecordLivewireAction::class)->exception($target, $exception);
             app(ExceptionOrigin::class)->livewireFailed($target, $exception);
+            app(RecordException::class)->record($exception);
         });
     }
 
@@ -88,6 +93,11 @@ class ServerAnalyticsServiceProvider extends ServiceProvider
         Event::listen(Looping::class, [ExceptionOrigin::class, 'forgetJobs']);
         Event::listen(CommandStarting::class, [ExceptionOrigin::class, 'commandStarting']);
         Event::listen(CommandFinished::class, [ExceptionOrigin::class, 'commandFinished']);
+
+        Event::listen(RequestHandled::class, [RecordException::class, 'requestHandled']);
+        Event::listen(MessageLogged::class, [RecordException::class, 'messageLogged']);
+        Event::listen(JobExceptionOccurred::class, [RecordException::class, 'jobFailed']);
+        Event::listen(ScheduledTaskFailed::class, [RecordException::class, 'scheduledTaskFailed']);
 
         $this->callAfterResolving(ExceptionHandler::class, static function (ExceptionHandler $handler): void {
             if (! method_exists($handler, 'reportable')) {
