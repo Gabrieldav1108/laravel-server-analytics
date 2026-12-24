@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format is
 based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-23
+
+### Changed
+
+- Exception recording also sends the exceptions Laravel does not report
+  (validation, 401, 403, 404, 419, `$dontReport`), those caught and logged with
+  the exception in the context, those handled inside a Livewire component, and
+  those with their own `report()` method. Each one is still sent once.
+
+### Upgrade notes
+
+- With `SERVER_ANALYTICS_EXCEPTIONS=true`, expect many more exceptions.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
@@ -105,6 +118,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Redis queue and the `server-analytics:flush` command, scheduled every
   minute while the endpoint and the token are set.
 
+[0.6.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Gabrieldav1108/laravel-server-analytics/releases/tag/v0.3.0
